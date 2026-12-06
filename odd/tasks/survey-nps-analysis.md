@@ -71,11 +71,11 @@ Branch: `feat/survey-nps-analysis` (pending `git init` — repo currently has no
 
 ## Tasks
 
-- [ ] **T1** (S1) | Route: `inline` (small foundational setup, ~80 lines) | Risk: item 5 (environment/module setup & dependency selection) | Bootstrap `go.mod`, `.gitignore`, local git repo on `feat/survey-nps-analysis`, and `ThemeAnalyzer` port replacing missing `internal/adkhelper` | Commit: pending
-- [ ] **T2** (S2, S6) | Route: `inline` (~180 lines) | Risk: none | Define typed schemas (`schema.go`) and anonymous fixture set (`testdata/responses.json`) with RED/GREEN validation & boundary tests | Commit: pending
-- [ ] **T3** (S3) | Route: `inline` (~200 lines) | Risk: item 2 (privacy/anonymity & small-sample suppression guardrails) | Implement deterministic NPS calculator, count reconciliation, PII scrubber, and small-sample suppression (`analysis.go`) with RED/GREEN tests | Commit: pending
-- [ ] **T4** (S4) | Route: `inline` (~220 lines) | Risk: item 2 (privacy/grounding verification over untrusted LLM output) | Implement ADK Go batch-session `ThemeAnalyzer` adapter (read-only, no write tools) and deterministic evidence grounding/overlap/suppression post-processor with RED/GREEN tests | Commit: pending
-- [ ] **T5** (S5, S6) | Route: `inline` (~200 lines) | Risk: item 2 (anonymization boundary & human-review publish gate) | Implement `adapters/survey.go` (import/anonymization + review-gated report export), wire `main.go` CLI, and complete end-to-end `main_test.go` suite | Commit: pending
+- [x] **T1** (S1) | Route: `inline` | Risk: item 5 (environment/module setup & dependency selection) | Bootstrap `go.mod` (`google.golang.org/adk v1.8.0`), `.gitignore`, local git repo on `feat/survey-nps-analysis`, and `ThemeAnalyzer` port replacing missing `internal/adkhelper` | Commit: `0b5bb75`
+- [x] **T2** (S2, S6) | Route: `inline` | Risk: none | Define typed schemas (`internal/domain/schema.go`, `schema.go`) and anonymous fixture set (`testdata/responses.json`) with RED/GREEN validation & boundary tests (`go test -race ./internal/domain/...` PASS) | Commit: `0b5bb75`
+- [x] **T3** (S3) | Route: `delegated` (parallel unit 1/3, disjoint surface `analysis.go`, `analysis_test.go`) | Risk: item 2 (privacy/anonymity & small-sample suppression guardrails) | Implement deterministic NPS calculator, count reconciliation, PII scrubber, small-sample suppression, and post-LLM grounding verifier (`go test -race` PASS + independent verifier PASS) | Commits: `f24515f`, `4af7d1d`
+- [x] **T4** (S4) | Route: `delegated` (parallel unit 2/3, disjoint surface `adk_analyzer.go`, `adk_analyzer_test.go`) | Risk: item 2 (privacy/grounding verification over untrusted LLM output) | Implement read-only ADK Go batch-session `ThemeAnalyzer` adapter (0 write tools) and deterministic offline `HeuristicThemeAnalyzer` (`go test -race` PASS + independent verifier PASS) | Commit: `b1fe709`
+- [x] **T5** (S5, S6) | Route: `delegated` (`adapters/survey.go`, `adapters/survey_test.go`, parallel unit 3/3) + `inline` (`main.go`, `main_test.go`, `README.md`) | Risk: item 2 (anonymization boundary & human-review publish gate) | Implement JSON/CSV import & anonymization, review-gated report export (`ErrReviewRequired`, privacy audit), CLI wiring, and end-to-end tests (`go test -race -count=1 ./...` PASS + independent verifier PASS) | Commits: `68620f5`, `0bd7d2a`, `4af7d1d`
 
 ## Log
 
@@ -98,5 +98,10 @@ Branch: `feat/survey-nps-analysis` (pending `git init` — repo currently has no
   - **D1 (Module setup):** Confirm whether this repo should be initialized as a standalone Go module (`go.mod` + `git init`) or if it will be moved back into `adk-go-enterprise-cookbook`.
   - **D2 (Privacy & duplicate defaults):** Confirm defaults for `MinGroupSize` (proposed: `5`) and duplicate `anonymousID` policy (proposed: keep-first + count in `DuplicatesSkipped`, vs. strict batch rejection).
 
-- **L5 (2026-12-05 — Next Step):**
-  - Await user review/approval of this ODD (`odd/tasks/survey-nps-analysis.md`) and D1/D2 before starting T1.
+- **L5 (2026-12-05 — Execution & Independent Verification Evidence):**
+  - User approved standalone Go module + full parallel implementation (`/goal`).
+  - Note on ADK version: `google.golang.org/adk/v2@v2.2.0` requires `go 1.26.5` whereas local toolchain is `go1.26.4`; used cached `google.golang.org/adk v1.8.0` offline (`go.mod` + `go.sum` resolved cleanly with `GOPROXY=off`).
+  - Executed 3 parallel bounded writers (`analysis.go`, `adk_analyzer.go`, `adapters/survey.go`) with disjoint surfaces, wired `main.go` + `main_test.go` + `README.md`, and ran independent read-only privacy verifier (`go-verifier`).
+  - Verifier caught 3 privacy hardening gaps (suppressed count in reason/warnings, denylist vs. allowlist theme grounding, stricter phone regex + missing suppressed-theme evidence check in `auditPrivacy`); all 3 fixed and pinned with regression tests in `4af7d1d`.
+  - Focused recheck verdict: **S1..S6 ALL PASS** (`go test -race -count=1 ./...` exit 0 across `survey-nps-analysis`, `survey-nps-analysis/adapters`, `survey-nps-analysis/internal/domain`; `go vet ./...` exit 0; Probe A unapproved export blocked; Probe B approved markdown clean; Adversarial Probe C `+1-555-0199` blocked with `ErrPrivacyViolation`).
+  - Next step: Feature complete on local branch `feat/survey-nps-analysis`; push/PR remains user's decision (`ask-on-risk`).
