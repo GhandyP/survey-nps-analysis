@@ -1,0 +1,12 @@
+# Binaries
+52-survey-nps-analysis
+*.exe
+*.out
+*.test
+
+# Coverage
+coverage.out
+
+# Local env
+.env
+.env.local

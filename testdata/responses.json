@@ -1,0 +1,89 @@
+{
+  "batchID": "q4-2026-anonymous-sample",
+  "responses": [
+    {
+      "anonymousID": "resp-001",
+      "score": 10,
+      "text": "Onboarding was fast and the support team answered in minutes.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-002",
+      "score": 9,
+      "text": "Great onboarding experience, though pricing tiers could be clearer.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-003",
+      "score": 9,
+      "text": "El onboarding fue muy claro y el soporte respondio rapido.",
+      "language": "es"
+    },
+    {
+      "anonymousID": "resp-004",
+      "score": 10,
+      "text": "Onboarding documentation saved our team hours of setup.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-005",
+      "score": 9,
+      "text": "Smooth onboarding and reliable uptime so far.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-006",
+      "score": 8,
+      "text": "Product is solid overall, but pricing feels steep for small teams.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-007",
+      "score": 7,
+      "text": "   ",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-008",
+      "score": 6,
+      "text": "Support wait times were frustrating and pricing increased unexpectedly.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-009",
+      "score": 0,
+      "text": "El soporte tardo tres dias y los precios subieron sin aviso. Contact me at user@example.com or +1-555-0199.",
+      "language": "es"
+    },
+    {
+      "anonymousID": "resp-010",
+      "score": 5,
+      "text": "Billing and pricing invoices are confusing, plus support tickets stall.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-011",
+      "score": 6,
+      "text": "Pricing is hard to justify and mobile app crashes on export.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-012",
+      "score": 8,
+      "text": "Mobile app export is slow, otherwise decent experience.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-001",
+      "score": 2,
+      "text": "Duplicate ID entry that must be deduplicated deterministically.",
+      "language": "en"
+    },
+    {
+      "anonymousID": "resp-013",
+      "score": 11,
+      "text": "Out-of-range score boundary case.",
+      "language": "en"
+    }
+  ]
+}
