@@ -590,3 +590,91 @@ func TestMarshalReportJSONAndFormatMarkdownSummary(t *testing.T) {
 		}
 	})
 }
+
+func TestExportReport_PrivacyHardening(t *testing.T) {
+	now := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
+	approval := domain.ReviewApproval{
+		ReviewerID:            "rev-sec-01",
+		ApprovedAt:            now,
+		PrivacyChecked:        true,
+		InterpretationChecked: true,
+	}
+	baseCounts := domain.AnalysisCounts{
+		TotalReceived:         5,
+		ValidResponses:        5,
+		Promoters:             5,
+		AnalyzedTextResponses: 5,
+	}
+
+	tests := []struct {
+		name     string
+		analysis domain.SurveyAnalysis
+		wantErr  error
+	}{
+		{
+			name: "rejects 7-digit international phone format +1-555-0199",
+			analysis: domain.SurveyAnalysis{
+				BatchID: "b1",
+				Counts:  baseCounts,
+				Evidence: []domain.Evidence{
+					{AnonymousID: "r1", Quote: "Call me at +1-555-0199", Theme: "Support", Sentiment: "negative"},
+				},
+			},
+			wantErr: domain.ErrPrivacyViolation,
+		},
+		{
+			name: "rejects evidence referencing a suppressed theme",
+			analysis: domain.SurveyAnalysis{
+				BatchID: "b2",
+				Counts:  baseCounts,
+				Themes: []domain.Theme{
+					{Name: "Mobile Export", Suppressed: true, SuppressionReason: "below threshold"},
+				},
+				Evidence: []domain.Evidence{
+					{AnonymousID: "r1", Quote: "Export is slow", Theme: "Mobile Export", Sentiment: "negative"},
+				},
+			},
+			wantErr: domain.ErrPrivacyViolation,
+		},
+		{
+			name: "rejects PII in theme name",
+			analysis: domain.SurveyAnalysis{
+				BatchID: "b3",
+				Counts:  baseCounts,
+				Themes: []domain.Theme{
+					{Name: "Contact alice@example.com", Summary: "Support"},
+				},
+			},
+			wantErr: domain.ErrPrivacyViolation,
+		},
+		{
+			name: "allows ISO date in quote without false positive",
+			analysis: domain.SurveyAnalysis{
+				BatchID: "b4",
+				Counts:  baseCounts,
+				Themes: []domain.Theme{
+					{Name: "Onboarding", Summary: "Launched 2026-12-05", MentionCount: 5, AnonymousIDs: []string{"r1", "r2", "r3", "r4", "r5"}},
+				},
+				Evidence: []domain.Evidence{
+					{AnonymousID: "r1", Quote: "Started on 2026-12-05 and loved it", Theme: "Onboarding", Sentiment: "positive"},
+				},
+			},
+			wantErr: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ExportReport(tt.analysis, approval, now)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("ExportReport() error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ExportReport() unexpected error: %v", err)
+			}
+		})
+	}
+}

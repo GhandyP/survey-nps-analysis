@@ -69,7 +69,7 @@ func CalculateNPS(promoters, passives, detractors int, policy AnalysisPolicy) NP
 	if valid < policy.MinGroupSize {
 		return NPSResult{
 			Suppressed:        true,
-			SuppressionReason: fmt.Sprintf("valid response count (%d) is below minimum group size (%d)", valid, policy.MinGroupSize),
+			SuppressionReason: fmt.Sprintf("valid response count is below minimum group size (%d)", policy.MinGroupSize),
 		}
 	}
 
@@ -144,6 +144,7 @@ func VerifyAndGroundThemes(
 	// Step 2: Deduplicate and filter theme respondent IDs, preserving multi-theme
 	// overlap and enforcing k-anonymity small-sample suppression.
 	suppressedThemes := make(map[string]struct{})
+	allowedThemeMembers := make(map[string]map[string]struct{})
 	themes := make([]Theme, 0, len(raw.Themes))
 
 	for _, t := range raw.Themes {
@@ -169,32 +170,51 @@ func VerifyAndGroundThemes(
 			Summary:   strings.TrimSpace(t.Summary),
 			Sentiment: strings.TrimSpace(t.Sentiment),
 		}
+		themeKey := strings.ToLower(verified.Name)
 
 		if len(uniqueIDs) < policy.MinGroupSize {
 			verified.Suppressed = true
 			verified.MentionCount = 0
 			verified.AnonymousIDs = nil
 			verified.SuppressionReason = fmt.Sprintf(
-				"theme respondent count (%d) is below minimum group size (%d)",
-				len(uniqueIDs),
+				"theme respondent count is below minimum group size (%d)",
 				policy.MinGroupSize,
 			)
 			suppressedGroups++
-			suppressedThemes[strings.ToLower(verified.Name)] = struct{}{}
-			warnings = append(warnings, fmt.Sprintf("suppressed small theme %q (%d < minGroupSize %d)", verified.Name, len(uniqueIDs), policy.MinGroupSize))
+			suppressedThemes[themeKey] = struct{}{}
+			warnings = append(warnings, fmt.Sprintf("suppressed small theme %q (below minGroupSize %d)", verified.Name, policy.MinGroupSize))
 		} else {
 			verified.Suppressed = false
 			verified.MentionCount = len(uniqueIDs)
 			verified.AnonymousIDs = uniqueIDs
+			if allowedThemeMembers[themeKey] == nil {
+				allowedThemeMembers[themeKey] = make(map[string]struct{}, len(uniqueIDs))
+			}
+			for _, id := range uniqueIDs {
+				allowedThemeMembers[themeKey][id] = struct{}{}
+			}
 		}
 
 		themes = append(themes, verified)
 	}
 
-	// Step 3: Remove all evidence belonging to suppressed themes.
+	// Step 3: Enforce allowlist of surviving non-suppressed themes and grounded
+	// respondent membership so unlisted/renamed or suppressed themes cannot leak.
 	survivingEvidence := make([]Evidence, 0, len(groundedEvidence))
 	for _, ev := range groundedEvidence {
-		if _, isSuppressed := suppressedThemes[strings.ToLower(strings.TrimSpace(ev.Theme))]; isSuppressed {
+		themeKey := strings.ToLower(strings.TrimSpace(ev.Theme))
+		if _, isSuppressed := suppressedThemes[themeKey]; isSuppressed {
+			continue
+		}
+		members, allowed := allowedThemeMembers[themeKey]
+		if !allowed {
+			droppedEvidence++
+			warnings = append(warnings, fmt.Sprintf("dropped evidence referencing unlisted theme %q for anonymousID %q", ev.Theme, ev.AnonymousID))
+			continue
+		}
+		if _, isMember := members[ev.AnonymousID]; !isMember {
+			droppedEvidence++
+			warnings = append(warnings, fmt.Sprintf("dropped evidence for anonymousID %q not grounded in theme %q", ev.AnonymousID, ev.Theme))
 			continue
 		}
 		survivingEvidence = append(survivingEvidence, ev)

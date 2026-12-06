@@ -19,8 +19,9 @@ import (
 )
 
 var (
-	emailPattern = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b`)
-	phonePattern = regexp.MustCompile(`(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)[\s.\-]?|\d{2,4}[\s.\-])\d{3,4}[\s.\-]\d{4}\b`)
+	emailPattern   = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b`)
+	phonePattern   = regexp.MustCompile(`(?:\+?\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)[\s.\-]?|\d{2,4}[\s.\-])\d{3,4}(?:[\s.\-]\d{3,4})?`)
+	isoDatePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
 
 var spanishCueWords = map[string]struct{}{
@@ -385,26 +386,36 @@ func auditPrivacy(analysis domain.SurveyAnalysis) error {
 		return fmt.Errorf("%w: unredacted PII detected in sentiment summary", domain.ErrPrivacyViolation)
 	}
 
-	for _, ev := range analysis.Evidence {
-		if containsPII(ev.Quote) {
-			return fmt.Errorf("%w: unredacted PII detected in evidence quote for %s", domain.ErrPrivacyViolation, ev.AnonymousID)
-		}
-		if containsPII(ev.AnonymousID) {
-			return fmt.Errorf("%w: unredacted PII detected in evidence anonymousID", domain.ErrPrivacyViolation)
-		}
-	}
-
+	suppressedThemes := make(map[string]struct{})
 	for _, theme := range analysis.Themes {
+		if containsPII(theme.Name) {
+			return fmt.Errorf("%w: unredacted PII detected in theme name", domain.ErrPrivacyViolation)
+		}
 		if containsPII(theme.Summary) {
 			return fmt.Errorf("%w: unredacted PII detected in theme %q summary", domain.ErrPrivacyViolation, theme.Name)
 		}
-		if theme.Suppressed && (len(theme.AnonymousIDs) > 0 || theme.MentionCount > 0) {
-			return fmt.Errorf("%w: suppressed theme %q exposes mention count or anonymous IDs", domain.ErrPrivacyViolation, theme.Name)
+		if theme.Suppressed {
+			suppressedThemes[strings.ToLower(strings.TrimSpace(theme.Name))] = struct{}{}
+			if len(theme.AnonymousIDs) > 0 || theme.MentionCount > 0 {
+				return fmt.Errorf("%w: suppressed theme %q exposes mention count or anonymous IDs", domain.ErrPrivacyViolation, theme.Name)
+			}
 		}
 		for _, id := range theme.AnonymousIDs {
 			if containsPII(id) {
 				return fmt.Errorf("%w: unredacted PII detected in theme %q anonymousIDs", domain.ErrPrivacyViolation, theme.Name)
 			}
+		}
+	}
+
+	for _, ev := range analysis.Evidence {
+		if _, isSuppressed := suppressedThemes[strings.ToLower(strings.TrimSpace(ev.Theme))]; isSuppressed {
+			return fmt.Errorf("%w: evidence leaks quote for suppressed theme %q", domain.ErrPrivacyViolation, ev.Theme)
+		}
+		if containsPII(ev.Quote) {
+			return fmt.Errorf("%w: unredacted PII detected in evidence quote for %s", domain.ErrPrivacyViolation, ev.AnonymousID)
+		}
+		if containsPII(ev.AnonymousID) {
+			return fmt.Errorf("%w: unredacted PII detected in evidence anonymousID", domain.ErrPrivacyViolation)
 		}
 	}
 
@@ -415,7 +426,27 @@ func containsPII(s string) bool {
 	if strings.TrimSpace(s) == "" {
 		return false
 	}
-	return emailPattern.MatchString(s) || phonePattern.MatchString(s)
+	if emailPattern.MatchString(s) {
+		return true
+	}
+	for _, match := range phonePattern.FindAllString(s, -1) {
+		trimmed := strings.TrimSpace(match)
+		if isoDatePattern.MatchString(trimmed) || countDigits(trimmed) < 7 {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func countDigits(s string) int {
+	n := 0
+	for _, r := range s {
+		if unicode.IsDigit(r) {
+			n++
+		}
+	}
+	return n
 }
 
 // MarshalReportJSON serializes a DashboardReport as indented JSON.

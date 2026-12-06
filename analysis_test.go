@@ -642,3 +642,54 @@ func TestAnalyzeBatch_EdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyAndGroundThemes_PrivacyHardening(t *testing.T) {
+	validByID := map[string]ThemeInputResponse{
+		"r1": {AnonymousID: "r1", Category: CategoryPromoter, Text: "Onboarding was fast", Language: "en"},
+		"r2": {AnonymousID: "r2", Category: CategoryPromoter, Text: "Onboarding was clear", Language: "en"},
+		"r3": {AnonymousID: "r3", Category: CategoryPromoter, Text: "Onboarding was smooth", Language: "en"},
+		"r4": {AnonymousID: "r4", Category: CategoryDetractor, Text: "Mobile export crashed", Language: "en"},
+	}
+	policy := AnalysisPolicy{MinGroupSize: 3, DuplicatePolicy: DuplicateKeepFirst, ScrubPII: true}
+
+	raw := ThemeAnalysisOutput{
+		Themes: []Theme{
+			{Name: "Onboarding", Summary: "Fast setup", Sentiment: "positive", AnonymousIDs: []string{"r1", "r2", "r3"}},
+			{Name: "Mobile Export", Summary: "Export issues", Sentiment: "negative", AnonymousIDs: []string{"r4"}},
+		},
+		Evidence: []Evidence{
+			{AnonymousID: "r1", Quote: "Onboarding was fast", Theme: "Onboarding", Sentiment: "positive"},
+			// Attempted bypass: unlisted/renamed theme name for small-sample respondent r4.
+			{AnonymousID: "r4", Quote: "Mobile export crashed", Theme: "Mobile", Sentiment: "negative"},
+			// Attempted bypass: valid theme name, but r4 is not a member of Onboarding.
+			{AnonymousID: "r4", Quote: "Mobile export crashed", Theme: "Onboarding", Sentiment: "negative"},
+		},
+	}
+
+	themes, evidence, _, suppressed, dropped, warnings := VerifyAndGroundThemes(raw, validByID, policy)
+	if suppressed != 1 {
+		t.Fatalf("suppressed = %d, want 1", suppressed)
+	}
+	if dropped != 2 {
+		t.Fatalf("dropped = %d, want 2 (unlisted theme + non-member)", dropped)
+	}
+	if len(evidence) != 1 || evidence[0].AnonymousID != "r1" {
+		t.Fatalf("surviving evidence = %+v, want only r1", evidence)
+	}
+
+	for _, th := range themes {
+		if th.Name == "Mobile Export" {
+			if !th.Suppressed {
+				t.Fatalf("expected Mobile Export to be suppressed")
+			}
+			if strings.Contains(th.SuppressionReason, "(1)") {
+				t.Fatalf("SuppressionReason leaked exact respondent count: %q", th.SuppressionReason)
+			}
+		}
+	}
+	for _, w := range warnings {
+		if strings.Contains(w, "(1 <") {
+			t.Fatalf("warning leaked exact suppressed respondent count: %q", w)
+		}
+	}
+}
